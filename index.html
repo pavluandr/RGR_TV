@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дискретная модель системы обслуживания — интерактивно</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1f2430; --muted:#6b7280; --line:#e3e6eb;
+    --blue:#4c72b0; --orange:#dd8452; --green:#55a868; --red:#c44e52;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.5}
+  .wrap{max-width:1060px;margin:0 auto;padding:26px 18px 56px}
+  h1{font-size:21px;margin:0 0 6px;font-weight:600}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 20px}
+  .f{font-family:"Cambria Math",Georgia,serif}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px 20px}
+  .ctl label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
+  .ctl .val{font-weight:600;color:var(--ink)}
+  input[type=range]{width:100%;accent-color:var(--blue)}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}
+  button{border:none;border-radius:10px;padding:9px 15px;font-size:14px;cursor:pointer;background:var(--blue);color:#fff}
+  button:hover{filter:brightness(1.07)}
+  button.ghost{background:#eef1f6;color:var(--ink)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:16px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 13px}
+  .stat .k{font-size:12px;color:var(--muted)}
+  .stat .v{font-size:18px;font-weight:600;margin-top:1px}
+  .stat .v.bad{color:var(--red)}
+  .stat .v.good{color:var(--green)}
+  .panel{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 10px}
+  .panel h2{font-size:14.5px;font-weight:600;margin:0 0 2px}
+  .hint{font-size:12.5px;color:var(--muted);margin:0 0 8px}
+  canvas{width:100%;display:block;max-height:100%}
+  #chart{height:260px}
+  #anim{height:340px}
+  .panel{overflow:hidden}
+  .legend{display:flex;gap:16px;font-size:12.5px;color:var(--muted);margin:8px 0 0;flex-wrap:wrap}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
+  .note{margin-top:18px;font-size:13px;color:var(--muted)}
+  .status{font-size:12.5px;color:var(--muted);margin-left:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Дискретная модель системы обслуживания</h1>
+  <p class="sub"><span class="f">Q<sub>n+1</sub> = max{0, Q<sub>n</sub> + X<sub>n+1</sub> − c}</span>,
+  <span class="f">X<sub>n+1</sub> ~ Pois(λ)</span>. Интерактивная модель к разделу 3 РГР: меняйте параметры
+  и смотрите, как коэффициент нагрузки <span class="f">ρ = λ/c</span> влияет на очередь.</p>
+
+  <div class="card">
+    <div class="controls">
+      <div class="ctl"><label>Интенсивность λ: <span class="val" id="lamVal">9.5</span></label>
+        <input type="range" id="lam" min="0.5" max="12" step="0.1" value="9.5"></div>
+      <div class="ctl"><label>Пропускная способность c: <span class="val" id="cVal">10</span></label>
+        <input type="range" id="c" min="4" max="20" step="1" value="10"></div>
+      <div class="ctl"><label>Критический уровень L: <span class="val" id="LVal">10</span></label>
+        <input type="range" id="L" min="1" max="40" step="1" value="10"></div>
+      <div class="ctl"><label>Число интервалов N: <span class="val" id="nVal">10000</span></label>
+        <input type="range" id="nint" min="1000" max="20000" step="500" value="10000"></div>
+      <div class="ctl"><label>Seed: <span class="val" id="seedVal">2006</span></label>
+        <input type="range" id="seed" min="1" max="5000" step="1" value="2006"></div>
+    </div>
+    <div class="btns">
+      <button id="run">Пересчитать</button>
+      <button class="ghost" id="play">▶ Анимация</button>
+      <span class="status" id="status"></span>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="k">Коэффициент нагрузки ρ</div><div class="v" id="sRho">—</div></div>
+    <div class="stat"><div class="k">Средняя длина Q<sub>ср</sub></div><div class="v" id="sQ">—</div></div>
+    <div class="stat"><div class="k">Максимальная Q<sub>max</sub></div><div class="v" id="sQmax">—</div></div>
+    <div class="stat"><div class="k">Доля Q &gt; 0</div><div class="v" id="sP">—</div></div>
+    <div class="stat"><div class="k">Использование мощности Ū</div><div class="v" id="sU">—</div></div>
+    <div class="stat"><div class="k">Доля Q &gt; L</div><div class="v" id="sPL">—</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Траектория длины очереди Q<sub>n</sub></h2>
+    <p class="hint">Каждый шаг — один временной интервал; в интервале приходит X<sub>n</sub> заявок, система обслуживает до c заявок. Ось очереди ограничена сверху значением 120: при переполнении кривая прижата к верхней границе, а реальное Q<sub>max</sub> показано в панели характеристик.</p>
+    <canvas id="chart" height="260"></canvas>
+    <div class="legend"><span><i style="background:#4c72b0"></i>длина очереди</span>
+      <span><i style="background:#c44e52"></i>уровень L</span></div>
+  </div>
+
+  <div class="panel">
+    <h2>Работа системы во времени</h2>
+    <p class="hint">Сверху — поступило заявок X<sub>n</sub> и обслужено B<sub>n</sub>; снизу — очередь Q<sub>n</sub> после интервала.</p>
+    <canvas id="anim" height="340"></canvas>
+    <div class="legend">
+      <span><i style="background:#4c72b0"></i>поступило X<sub>n</sub></span>
+      <span><i style="background:#dd8452"></i>обслужено B<sub>n</sub></span>
+      <span><i style="background:#55a868"></i>очередь Q<sub>n</sub></span>
+      <span><i style="background:#9aa3af"></i>пороги c и L</span>
+    </div>
+  </div>
+
+  <p class="note">В демонстрации используется собственный генератор случайных чисел JavaScript,
+  поэтому значения характеристик немного отличаются от расчётов в отчёте (Python, numpy, seed = 2006),
+  но сохраняют тот же порядок и ту же качественную картину.</p>
+
+  <p class="note">Модель дискретная: за один интервал система обслуживает не более c заявок,
+  остаток переносится в очередь. При ρ &lt; 1 очередь колеблется около стационарного уровня,
+  при ρ → 1 резко возрастает, при ρ &gt; 1 растёт в среднем неограниченно (λ − c заявок за интервал).</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- генератор случайных чисел с seed ----------
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------- выборка Пуассона (алгоритм Кнута) ----------
+  function poisson(rnd, lambda) {
+    var L = Math.exp(-lambda), p = 1, k = 0;
+    do { k++; p *= rnd(); } while (p > L);
+    return k - 1;
+  }
+
+  // ---------- состояние ----------
+  var MAX_Q = 120;   // фиксированная верхняя граница оси очереди (заявки)
+  var S = {
+    lam: 9.5, c: 10, L: 10, N: 10000, seed: 2006,
+    Q: [], X: [], B: [],
+    rho: 0, qMean: 0, qMax: 0, pNon: 0, u: 0, pOver: 0
+  };
+
+  function simulate() {
+    var rnd = mulberry32(S.seed);
+    var N = S.N, c = S.c, lam = S.lam;
+    var Q = new Int32Array(N + 1);
+    var X = new Int32Array(N);
+    var BB = new Int32Array(N);
+    var sumQ = 0, sumU = 0, nonEmpty = 0, over = 0, maxQ = 0;
+
+    for (var n = 0; n < N; n++) {
+      var x = poisson(rnd, lam);
+      X[n] = x;
+      var avail = Q[n] + x;
+      var served = avail < c ? avail : c;
+      BB[n] = served;
+      var q = avail - served;
+      Q[n + 1] = q;
+    }
+    for (var i = 0; i <= N; i++) {
+      var qi = Q[i];
+      sumQ += qi;
+      if (qi > maxQ) maxQ = qi;
+      if (qi > 0) nonEmpty++;
+      if (qi > S.L) over++;
+    }
+    for (var j = 0; j < N; j++) sumU += BB[j] / c;
+
+    S.Q = Q; S.X = X; S.B = BB;
+    S.qMean = sumQ / (N + 1);
+    S.qMax = maxQ;
+    S.pNon = nonEmpty / (N + 1);
+    S.u = sumU / N;
+    S.pOver = over / (N + 1);
+    S.rho = S.lam / S.c;
+  }
+
+  // ---------- вспомогательные функции рисования ----------
+  function fitCanvas(cv) {
+    var dpr = window.devicePixelRatio || 1;
+    var w = cv.clientWidth, h = parseInt(cv.getAttribute("height"), 10);
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    var ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  function niceMax(v, fallback) {
+    if (!isFinite(v) || v <= 0) return fallback;
+    return v;
+  }
+
+  // ---------- график Q_n ----------
+  function drawChart() {
+    var cv = document.getElementById("chart");
+    var o = fitCanvas(cv), ctx = o.ctx, w = o.w, h = o.h;
+    var pad = { l: 56, r: 30, t: 12, b: 28 };
+    var pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    var N = S.N;
+    // масштаб под данные, но не выше MAX_Q: панель не растягивается, перегрузка обрезается сверху
+    var ymax = Math.min(MAX_Q, Math.max(5, Math.ceil(S.qMax * 1.1)));
+    var Q = S.Q;
+
+    ctx.strokeStyle = "#e6e9ee"; ctx.lineWidth = 1;
+    ctx.font = "11px -apple-system, sans-serif";
+    ctx.fillStyle = "#6b7280";
+    // сетка
+    var ticks = 4;
+    for (var i = 0; i <= ticks; i++) {
+      var yv = ymax * i / ticks;
+      var y = pad.t + ph - ph * i / ticks;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.fillText(String(Math.round(yv)), 23, y + 4);
+    }
+    // ось X
+    var xs = 5;
+    for (var k = 0; k <= xs; k++) {
+      var xv = Math.round(N * k / xs);
+      var x = pad.l + pw * k / xs;
+      ctx.beginPath(); ctx.moveTo(x, pad.t + ph); ctx.lineTo(x, pad.t + ph + 4); ctx.stroke();
+      ctx.fillText(String(xv), x - 14, pad.t + ph + 17);
+    }
+
+    // линия L (если L выше границы — рисуем у верхнего края)
+    var lDraw = Math.min(S.L, ymax);
+    var yl = pad.t + ph - ph * lDraw / ymax;
+    ctx.save();
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = "#c44e52"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pad.l, yl); ctx.lineTo(pad.l + pw, yl); ctx.stroke();
+    ctx.restore();
+
+    // траектория
+    ctx.beginPath();
+    ctx.strokeStyle = "#4c72b0";
+    ctx.lineWidth = N > 6000 ? 0.8 : 1.3;
+    for (var n = 0; n <= N; n++) {
+      var px = pad.l + pw * n / N;
+      var py = pad.t + ph - ph * Math.min(Q[n], ymax) / ymax;
+      if (n === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // оси
+    ctx.strokeStyle = "#c9ced7";
+    ctx.beginPath();
+    ctx.moveTo(pad.l, pad.t); ctx.lineTo(pad.l, pad.t + ph); ctx.lineTo(pad.l + pw, pad.t + ph);
+    ctx.stroke();
+
+    ctx.fillStyle = "#6b7280";
+    ctx.save();
+    ctx.translate(9, pad.t + ph / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("Q, заявок", -34, 0);
+    ctx.restore();
+
+    // аннотация
+    ctx.font = "12px -apple-system, sans-serif";
+    var clipped = S.qMax > MAX_Q;
+    var label = "Qср = " + fmt(S.qMean, 3) + ",  Qmax = " + S.qMax +
+                (clipped ? " (обрезано по верху)" : "");
+    var tw = ctx.measureText(label).width;
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.fillRect(pad.l + 10, pad.t + 6, tw + 10, 18);
+    ctx.fillStyle = "#1f2430";
+    ctx.fillText(label, pad.l + 15, pad.t + 19);
+  }
+
+  // ---------- анимация работы системы ----------
+  var anim = { idx: 0, timer: null, win: 55 };
+
+  function drawAnim(upto) {
+    var cv = document.getElementById("anim");
+    var o = fitCanvas(cv), ctx = o.ctx, w = o.w, h = o.h;
+    var pad = { l: 56, r: 30, t: 14, b: 26 };
+    var half = Math.floor((h - pad.t - pad.b) / 2) - 10;
+    var pw = w - pad.l - pad.r;
+
+    var end = Math.min(upto, S.N);
+    var start = Math.max(0, end - anim.win);
+    var cnt = Math.max(1, end - start);
+
+    var cmax = Math.max(12, S.c + 4);
+    var qwin = S.L + 2;
+    for (var qa = start; qa <= end; qa++) if (S.Q[qa] > qwin) qwin = S.Q[qa];
+    // нижняя панель: масштаб под данные, потолок — MAX_Q, высота панели не растёт
+    var qmax = Math.min(MAX_Q, Math.max(S.L + 2, Math.round(qwin * 1.15)));
+
+    ctx.font = "11px -apple-system, sans-serif";
+    ctx.strokeStyle = "#e6e9ee";
+    // панель 1: заявки
+    ctx.save();
+    ctx.translate(0, pad.t);
+    ctx.beginPath(); ctx.moveTo(pad.l, half); ctx.lineTo(pad.l + pw, half); ctx.stroke();
+    var yBase = half;
+    var scale1 = (half - 6) / cmax;
+    for (var i = start; i < end; i++) {
+      var x = pad.l + pw * (i - start + 0.5) / cnt;
+      var bw = Math.max(1.2, pw / cnt * 0.42);
+      var xn = S.X[i], bn = S.B[i];
+      ctx.fillStyle = "#4c72b0";
+      ctx.fillRect(x - bw, yBase - Math.min(xn, cmax) * scale1, bw, Math.min(xn, cmax) * scale1);
+      ctx.fillStyle = "#dd8452";
+      ctx.fillRect(x, yBase - Math.min(bn, cmax) * scale1, bw, Math.min(bn, cmax) * scale1);
+    }
+    // линия c
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#9aa3af";
+    var yc = yBase - S.c * scale1;
+    ctx.beginPath(); ctx.moveTo(pad.l, yc); ctx.lineTo(pad.l + pw, yc); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = "#6b7280";
+    boxText(ctx, "c = " + S.c, pad.l + pw - 52, yc - 5);
+    ctx.restore();
+
+    // панель 2: очередь
+    ctx.save();
+    ctx.translate(0, pad.t + half + 20);
+    var h2 = half;
+    var y2 = h2;
+    var scale2 = (h2 - 6) / qmax;
+    ctx.strokeStyle = "#e6e9ee";
+    ctx.beginPath(); ctx.moveTo(pad.l, y2); ctx.lineTo(pad.l + pw, y2); ctx.stroke();
+
+    // порог L
+    var yL = y2 - Math.min(S.L, qmax) * scale2;
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#9aa3af";
+    ctx.beginPath(); ctx.moveTo(pad.l, yL); ctx.lineTo(pad.l + pw, yL); ctx.stroke(); ctx.restore();
+
+    ctx.beginPath();
+    ctx.strokeStyle = "#55a868"; ctx.lineWidth = 1.4;
+    for (var q = start; q <= end; q++) {
+      var xq = pad.l + pw * (q - start) / cnt;
+      var yq = y2 - Math.min(S.Q[q], qmax) * scale2;
+      if (q === start) ctx.moveTo(xq, yq); else ctx.lineTo(xq, yq);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#6b7280";
+    boxText(ctx, "L = " + S.L, pad.l + 6, yL - 5);
+    ctx.fillText("интервал n = " + end, pad.l + pw - 90, y2 + 18);
+    ctx.restore();
+  }
+
+  function fmt(v, nd) { return v.toFixed(nd).replace(".", ","); }
+
+  function boxText(ctx, text, x, y) {
+    var w = ctx.measureText(text).width;
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.fillRect(x - 3, y - 11, w + 6, 15);
+    ctx.fillStyle = "#6b7280";
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  function updateStats() {
+    document.getElementById("lamVal").textContent = fmt(S.lam, 1);
+    document.getElementById("cVal").textContent = String(S.c);
+    document.getElementById("LVal").textContent = String(S.L);
+    document.getElementById("nVal").textContent = String(S.N);
+    document.getElementById("seedVal").textContent = String(S.seed);
+    document.getElementById("sRho").textContent = fmt(S.rho, 2);
+    document.getElementById("sQ").textContent = fmt(S.qMean, S.qMean > 100 ? 0 : 3);
+    document.getElementById("sQmax").textContent = String(S.qMax);
+    document.getElementById("sP").textContent = (S.pNon * 100).toFixed(1) + " %";
+    var u = document.getElementById("sU");
+    u.textContent = fmt(S.u, 3);
+    u.className = "v " + (S.rho > 1 ? "bad" : "good");
+    document.getElementById("sPL").textContent = (S.pOver * 100).toFixed(1) + " %";
+  }
+
+  function redrawAll() {
+    drawChart();
+    drawAnim(S.N);
+    updateStats();
+  }
+
+  function recalc() {
+    var t0 = performance.now();
+    simulate();
+    redrawAll();
+    anim.idx = 0;
+    document.getElementById("status").textContent =
+      "расчёт " + S.N + " интервалов, seed " + S.seed + " — " +
+      Math.round(performance.now() - t0) + " мс";
+  }
+
+  // ---------- элементы управления ----------
+  function bindRange(id, key, fmtFn) {
+    var el = document.getElementById(id);
+    var out = document.getElementById(id + "Val");
+    el.addEventListener("input", function () {
+      var v = parseFloat(el.value);
+      S[key] = v;
+      if (out) out.textContent = fmtFn ? fmtFn(v) : el.value;
+      recalc();
+    });
+    return el;
+  }
+
+  bindRange("lam", "lam", function (v) { return v.toFixed(1); });
+  bindRange("c", "c", null);
+  bindRange("L", "L", null);
+  bindRange("nint", "N", null);
+  bindRange("seed", "seed", null);
+
+  document.getElementById("run").addEventListener("click", recalc);
+
+  var playBtn = document.getElementById("play");
+  playBtn.addEventListener("click", function () {
+    if (anim.timer) {
+      clearInterval(anim.timer); anim.timer = null; playBtn.textContent = "▶ Анимация";
+      return;
+    }
+    playBtn.textContent = "⏸ Пауза";
+    anim.idx = 0;
+    anim.timer = setInterval(function () {
+      anim.idx += Math.max(6, Math.round(S.N / 300));
+      if (anim.idx >= S.N) {
+        anim.idx = S.N;
+        clearInterval(anim.timer); anim.timer = null; playBtn.textContent = "▶ Анимация";
+      }
+      drawAnim(anim.idx);
+    }, 60);
+  });
+
+  window.addEventListener("resize", function () { if (!anim.timer) redrawAll(); else drawChart(); });
+
+  recalc();
+})();
+</script>
+</body>
+</html>
